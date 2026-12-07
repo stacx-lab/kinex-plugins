@@ -34,8 +34,8 @@ export function hostBinary(host, env = process.env) {
   }
 }
 
-function invoke(binary, args, { env, dryRun = false, mutates = false, log = console.log }) {
-  if (mutates) log(`${dryRun ? 'Would run' : 'Running'}: ${path.basename(binary)} ${args.join(' ')}`)
+function invoke(binary, args, { env, host, dryRun = false, mutates = false, log = console.log }) {
+  if (mutates) log(`${dryRun ? 'Would run' : 'Running'}: ${host} ${args.join(' ')}`)
   if (dryRun && mutates) return ''
   try { return execFileSync(binary, args, { env: hostEnvironment(env), encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }) }
   catch (error) { throw new HostError(`${path.basename(binary)} ${args.join(' ')} failed: ${String(error.stderr || error.message).trim()}`) }
@@ -174,7 +174,7 @@ async function installHost(host, context) {
   const { env, info, directory, dryRun, log, checkout } = context
   const binary = hostBinary(host, env)
   if (!binary) throw new HostError(`${host} was not found on PATH; install it or set KINEX_${host.toUpperCase()}_BINARY`)
-  const run = (args, mutates = true) => invoke(binary, args, { env, dryRun, mutates, log })
+  const run = (args, mutates = true) => invoke(binary, args, { env, host, dryRun, mutates, log })
   if (host === 'pi') {
     const target = path.join(checkout, 'packages/pi'), packages = await piPackages(env)
     for (const other of packages.filter(source => source !== target && /kinex/i.test(source))) log(`Warning: Pi also loads ${other}; remove it with pi remove ${other}`)
@@ -194,7 +194,7 @@ async function installHost(host, context) {
 async function refreshHost(host, { env, info, dryRun, log, checkout }) {
   const binary = hostBinary(host, env)
   if (!binary) return log(`${host}: not found on PATH; skipped`)
-  const run = args => invoke(binary, args, { env, dryRun, mutates: true, log })
+  const run = args => invoke(binary, args, { env, host, dryRun, mutates: true, log })
   if (host === 'pi') {
     if ((await piPackages(env)).includes(path.join(checkout, 'packages/pi'))) log('pi: loads this checkout in place; restart Pi to use the rebuilt plugin')
     else log('pi: Kinex is not installed; skipped')
