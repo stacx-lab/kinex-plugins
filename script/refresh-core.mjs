@@ -15,9 +15,10 @@ const temporary = await mkdtemp(path.join(tmpdir(), 'kinex-snapshots-'))
 try {
   // Pack committed sources only: untracked build or environment files in the checkout never enter a snapshot.
   const revision = run('git', ['rev-parse', '--verify', `${values.ref}^{commit}`], checkout)
-  const source = path.join(temporary, 'source'), packed = path.join(temporary, 'packed')
+  const source = path.join(temporary, 'source'), packed = path.join(temporary, 'packed'), tarball = path.join(temporary, 'source.tar')
   await mkdir(source); await mkdir(packed)
-  execFileSync('sh', ['-c', 'git -C "$1" archive --format=tar "$2" | tar -x -C "$3"', 'export', checkout, revision, source], { stdio: 'inherit' })
+  execFileSync('git', ['archive', '--format=tar', '-o', tarball, revision], { cwd: checkout, stdio: 'inherit' })
+  execFileSync('tar', ['-x', '-f', tarball, '-C', source], { stdio: 'inherit' })
   const manifests = await Promise.all(['core', 'setup'].map(async name => JSON.parse(await readFile(path.join(source, 'packages', name, 'package.json'), 'utf8'))))
   assert.equal(manifests[0].name, '@kinex/core')
   assert.equal(manifests[1].name, '@kinex/setup')
