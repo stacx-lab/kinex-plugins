@@ -2,9 +2,9 @@
 import { AsyncLocalStorage } from "node:async_hooks"
 import { randomUUID } from "node:crypto"
 import { createKinexRuntime, PermissionDeniedError, QuestionDeclinedError, kinexPermissionAction, loadPermissionRules,
-  type Context, type PermissionAction } from "@kinex/core"
-import { coreContribution, composeContributions } from "@kinex/core/integration"
-import { createKinexSetup, setupContribution, setupSkillRoots, setupToolNames, setupPermissionDefaults } from "@kinex/setup"
+  type Context, type PermissionAction, type Subagent } from "@kinex/core"
+import { coreContribution, composeContributions, type KinexContribution } from "@kinex/core/integration"
+import { createKinexSetup, setupContribution, setupLibRoots, setupSkillRoots, setupToolNames, setupPermissionDefaults } from "@kinex/setup"
 import type { AskForm, Form, RuntimeBundle, RuntimeOptions } from "./types.ts"
 
 export async function authorizeStart(options: RuntimeOptions, form: AskForm, signal: AbortSignal) {
@@ -53,16 +53,26 @@ function permissions(options: RuntimeOptions, form: AskForm, signal: AbortSignal
   }
 }
 
-export function createRuntime(options: RuntimeOptions, form: AskForm): RuntimeBundle {
+// Programs fail where an unavailable subagent is called, so the model learns the host's answer before writing one.
+function hostContribution(subagent: boolean): KinexContribution {
+  const text = subagent ? "kinex.subagent is answered by a model this host runs."
+    : "kinex.subagent is unavailable in this host and raises subagent_unavailable. End a program where a judgment is needed, return its images with finish(file=...) and judge them yourself."
+  return { id: "host", context: async () => ({ instructions: "", sections: { subagent: text } }) }
+}
+
+// A subagent is the host's model answering a running program; hosts without one leave it unset.
+export function createRuntime(options: RuntimeOptions, form: AskForm, subagent?: Subagent): RuntimeBundle {
   const calls = new AsyncLocalStorage<Context>()
   const sessionID = randomUUID()
-  const composition = options.composition ?? { builtinSkillRoots: setupSkillRoots, reservedToolNames: setupToolNames,
+  const composition = options.composition ?? { builtinSkillRoots: setupSkillRoots, builtinLibRoots: setupLibRoots, reservedToolNames: setupToolNames,
     contributions: (runtime: ReturnType<typeof createKinexRuntime>) => [coreContribution(runtime), setupContribution(createKinexSetup(runtime))] }
   const defaults = options.composition ? {} : setupPermissionDefaults
   const runtime = createKinexRuntime({ directory: options.directory, enableRecording: options.enableRecording,
-    builtinSkillRoots: composition.builtinSkillRoots ?? [], reservedToolNames: composition.reservedToolNames ?? [], host: {
+    builtinSkillRoots: composition.builtinSkillRoots ?? [], builtinLibRoots: composition.builtinLibRoots ?? [],
+    reservedToolNames: composition.reservedToolNames ?? [], host: {
       ask: request => calls.getStore()?.ask(request) ?? Promise.reject(new PermissionDeniedError(request.permission)),
       questions: questions => calls.getStore()?.questions(questions) ?? Promise.reject(new QuestionDeclinedError()),
+      ...(subagent ? { subagent } : {}),
     } })
   let disposed: Promise<void> | undefined
   const dispose = () => disposed ??= runtime.dispose()
@@ -74,7 +84,7 @@ export function createRuntime(options: RuntimeOptions, form: AskForm): RuntimeBu
     get capabilities() { if (!capabilities) throw new Error("Kinex is initializing"); return capabilities },
     async activate(signal) {
       signal.throwIfAborted()
-      capabilities = composeContributions(composition.contributions(runtime))
+      capabilities = composeContributions([...composition.contributions(runtime), hostContribution(subagent !== undefined)])
       for (const activation of await runtime.devices.warmLoaded()) {
         void activation.ready.catch(error => {
           const message = `${activation.device.name}: ${String(error)}`

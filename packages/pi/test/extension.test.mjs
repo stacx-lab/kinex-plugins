@@ -106,3 +106,40 @@ test('Pi can opt back into Kinex-managed permissions', { timeout: 45000 }, async
   assert.equal(f.ui.questions, 2)
   await assert.rejects(stat(path.join(f.cwd, 'executed')), { code: 'ENOENT' })
 })
+
+test('Pi answers program subagents with its own models, without tools or session history', { timeout: 45000 }, async t => {
+  const f = await piSession(t)
+  await f.session.prompt('/kinex-start')
+  const runtime = createKinexRuntime({ directory: f.cwd }); await kinexPython(runtime); await runtime.dispose()
+  const png = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII='
+  await writeFile(path.join(f.cwd, 'shot.png'), Buffer.from(png, 'base64'))
+  const python = model => `import asyncio, pathlib, kinex
+from kinex import finish
+async def main():
+    try:
+        finish({"reply": await kinex.subagent("Is the mug upright? Answer yes or no.", show={"count": 3, "wrist": pathlib.Path("shot.png")}, model=${model})})
+    except kinex.RPCError as error:
+        finish({"code": error.code, "error": str(error)})
+asyncio.run(main())
+`
+  const exec = model => ({ tool: 'mcp__kinex__kinex_call', args: { name: 'exec', arguments: { python: python(model) } } })
+  // The model's turn, the program's judgment, then the turn that reads the program's result.
+  f.fake.steps.push(exec('None'), { text: 'yes' }, { text: 'DONE' })
+  await f.session.prompt('Run the requested Kinex operation.')
+  assert.equal(f.fake.requests.length, 3)
+  const [turn, judgment, result] = f.fake.requests
+  assert.ok(turn.tools.length > 0)
+  assert.ok(!judgment.tools?.length)
+  assert.equal(judgment.messages.length, 2)
+  assert.match(JSON.stringify(judgment.messages[0]), /automated robot program/)
+  assert.match(JSON.stringify(judgment.messages[1]), /Is the mug upright\? Answer yes or no\.\\n\\ncount: 3\\nwrist: image 1/)
+  assert.ok(JSON.stringify(judgment.messages[1]).includes(png))
+  assert.match(JSON.stringify(result.messages), /subagent fake\/test \([\d.]+ s\): yes/)
+  assert.match(JSON.stringify(result.messages), /kinex\.subagent is answered by a model this host runs/)
+  // A named model must be one Pi knows; the refusal is the program's to handle.
+  f.fake.steps.push(exec('"fake/missing"'), { text: 'DONE' })
+  await f.session.prompt('Run the requested Kinex operation.')
+  assert.equal(f.fake.requests.length, 5)
+  assert.match(JSON.stringify(f.fake.requests.at(-1).messages), /subagent_failed[\s\S]*Pi has no model fake\/missing/)
+  assert.deepEqual(f.errors, [])
+})

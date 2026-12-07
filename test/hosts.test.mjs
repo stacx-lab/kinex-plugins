@@ -45,7 +45,8 @@ test('install and refresh keep Claude, Codex and Pi on the current plugin conten
   const installed = async () => ({ claude: (await host('claude', 'plugin', 'list', '--json')).find(item => item.id === 'kinex@kinex-plugins'),
     codex: (await host('codex', 'plugin', 'list', '--json')).installed.find(item => item.pluginId === 'kinex@kinex-plugins') })
   const first = await installed()
-  assert.match(first.claude.version, /^1\.1\.0\+[0-9a-f]{12}$/)
+  const { version } = JSON.parse(await readFile(path.join(root, 'package.json'), 'utf8'))
+  assert.ok(first.claude.version.startsWith(`${version}+`)); assert.match(first.claude.version.slice(version.length), /^\+[0-9a-f]{12}$/)
   assert.equal(first.codex.version, first.claude.version)
   assert.ok(JSON.parse(await readFile(path.join(env.PI_CODING_AGENT_DIR, 'settings.json'), 'utf8')).packages
     .some(source => path.resolve(env.PI_CODING_AGENT_DIR, source) === path.join(checkout, 'packages/pi')))

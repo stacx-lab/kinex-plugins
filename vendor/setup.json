@@ -1,10 +1,10 @@
 {
   "name": "@kinex/setup",
-  "version": "1.1.0",
-  "file": "kinex-setup-1.1.0-8bd29754ef63b033.tgz",
-  "sha256": "8bd29754ef63b033f1b4b7867d090ce308c07742ec8a53c52479cddb5a2a900f",
+  "version": "1.2.0",
+  "file": "kinex-setup-1.2.0-e718affb4317e8fb.tgz",
+  "sha256": "e718affb4317e8fb01afdac339021a6f2b35549ca01b29f3f8258813c4f6a401",
   "source": {
-    "revision": "ade9a7e971b31e0a9b3f284df02e019ecf8db67b",
-    "capturedAt": "2026-11-04T20:40:08.124Z"
+    "revision": "e20b1f94b5aa10c7c5350c910913529be4c5f208",
+    "capturedAt": "2026-12-07T13:25:00.514Z"
   }
 }

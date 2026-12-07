@@ -4,6 +4,7 @@ import { realpath } from "node:fs/promises"
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent"
 import { serveInteraction, type FormAnswer } from "@kinex/mcp/interaction"
 import { endpoints, requestCommand } from "@kinex/mcp/control"
+import { piSubagent } from "./subagent.ts"
 
 export default function kinex(pi: ExtensionAPI) {
   let bridge: Awaited<ReturnType<typeof serveInteraction>> | undefined
@@ -50,11 +51,15 @@ export default function kinex(pi: ExtensionAPI) {
       })
       dialogs = task.catch(() => {})
       return task
+    }, (query, signal) => {
+      // Programs ask the session's model, or one they name, while this session lasts.
+      if (current !== ctx) throw new Error("Pi session ended")
+      return piSubagent(ctx, query, AbortSignal.any([signal, owner.signal]))
     })
     pi.registerMcpServer("kinex", { command: process.execPath, args: [fileURLToPath(import.meta.resolve("@kinex/mcp/cli")), "serve", "--directory", directory, "--permission-mode", permissionMode,
       ...(pi.getFlag("kinex-recording") === true ? ["--enable-recording"] : [])], exposure: "direct", timeout: 300,
       description: "Kinex robotics: explicit start/end, devices, Python, onboarding and calibration",
-      env: { KINEX_INTERACTION_SOCKET: bridge.socketPath, KINEX_INTERACTION_TOKEN: bridge.token, KINEX_INSTANCE_ID: instance } })
+      env: { KINEX_INTERACTION_SOCKET: bridge.socketPath, KINEX_INTERACTION_TOKEN: bridge.token, KINEX_INTERACTION_SUBAGENT: "1", KINEX_INSTANCE_ID: instance } })
   })
   pi.on("session_shutdown", dispose)
   for (const [name, command] of [["kinex-start", "start"], ["kinex-end", "end"], ["kinex-status", "status"]] as const) {

@@ -1,6 +1,6 @@
 {
   "name": "kinex-plugins",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "private": true,
   "type": "module",
   "engines": {
@@ -30,8 +30,8 @@
     "@earendil-works/pi-ai": "1.2.0",
     "@earendil-works/pi-coding-agent": "1.2.0",
     "@earendil-works/pi-tui": "1.2.0",
-    "@kinex/core": "file:vendor/kinex-core-1.1.0-8f5786fb5331028e.tgz",
-    "@kinex/setup": "file:vendor/kinex-setup-1.1.0-8bd29754ef63b033.tgz",
+    "@kinex/core": "file:vendor/kinex-core-1.2.0-5d053cd79bf2baf1.tgz",
+    "@kinex/setup": "file:vendor/kinex-setup-1.2.0-e718affb4317e8fb.tgz",
     "@openai/codex": "0.162.1",
     "@types/node": "22.20.4",
     "typescript": "5.9.3"
