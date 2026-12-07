@@ -1,4 +1,4 @@
-import type { Context } from "@kinex/core"
+import type { Context, Subagent } from "@kinex/core"
 import type { AskForm, RuntimeBundle, RuntimeOptions } from "./types.ts"
 
 export type RuntimeState = "inactive" | "starting" | "active" | "stopping"
@@ -13,7 +13,8 @@ export class RuntimeSession {
   private generation = 0
   private pending = new Set<Promise<unknown>>()
   private controllers = new Set<AbortController>()
-  constructor(readonly options: RuntimeOptions, private readonly form: AskForm) {}
+  // The subagent is resolved at activation, once the client's capabilities are known.
+  constructor(readonly options: RuntimeOptions, private readonly form: AskForm, private readonly subagent: () => Subagent | undefined = () => undefined) {}
 
   status() {
     return { state: this.state, directory: this.options.directory, permissionMode: this.options.permissionMode ?? "kinex", sessionID: this.bundle?.sessionID,
@@ -33,7 +34,7 @@ export class RuntimeSession {
         abort.throwIfAborted()
         if (!trusted) await adapter.authorizeStart(this.options, this.form, abort)
         abort.throwIfAborted()
-        bundle = this.bundle = adapter.createRuntime(this.options, this.form)
+        bundle = this.bundle = adapter.createRuntime(this.options, this.form, this.subagent())
         await bundle.activate(abort)
         abort.throwIfAborted()
         this.state = "active"

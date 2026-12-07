@@ -2,55 +2,50 @@
   "snapshots": [
     {
       "name": "@kinex/core",
-      "version": "1.1.0",
-      "file": "kinex-core-1.1.0-8f5786fb5331028e.tgz",
-      "sha256": "8f5786fb5331028eb31b8c4ad6eb2e5c1fee53cee79eea6de19da04a97dc21ab",
+      "version": "1.2.0",
+      "file": "kinex-core-1.2.0-5d053cd79bf2baf1.tgz",
+      "sha256": "5d053cd79bf2baf1c93008561c565dbe9d1628ffce8999a74e0a9a66a39b6916",
       "source": {
-        "revision": "ade9a7e971b31e0a9b3f284df02e019ecf8db67b",
-        "capturedAt": "2026-11-04T20:40:08.124Z"
+        "revision": "e20b1f94b5aa10c7c5350c910913529be4c5f208",
+        "capturedAt": "2026-12-07T13:25:00.514Z"
       }
     },
     {
       "name": "@kinex/setup",
-      "version": "1.1.0",
-      "file": "kinex-setup-1.1.0-8bd29754ef63b033.tgz",
-      "sha256": "8bd29754ef63b033f1b4b7867d090ce308c07742ec8a53c52479cddb5a2a900f",
+      "version": "1.2.0",
+      "file": "kinex-setup-1.2.0-e718affb4317e8fb.tgz",
+      "sha256": "e718affb4317e8fb01afdac339021a6f2b35549ca01b29f3f8258813c4f6a401",
       "source": {
-        "revision": "ade9a7e971b31e0a9b3f284df02e019ecf8db67b",
-        "capturedAt": "2026-11-04T20:40:08.124Z"
+        "revision": "e20b1f94b5aa10c7c5350c910913529be4c5f208",
+        "capturedAt": "2026-12-07T13:25:00.514Z"
       }
     }
   ],
   "changes": {
     "tools": {
-      "added": [],
-      "removed": [
-        "servo"
+      "added": [
+        "lib"
       ],
-      "changed": [
+      "removed": [
         "calib_compute",
         "calib_sample",
-        "device",
-        "device_stop",
         "devices",
-        "exec",
         "locate_object_3d",
-        "profile_write",
         "relative_pose",
         "run_policy"
+      ],
+      "changed": [
+        "device",
+        "exec",
+        "profile_write",
+        "setup_plan"
       ]
     },
     "skills": {
-      "added": [
-        "calibrate-gripper-grip",
-        "calibrate-sensor-bias"
-      ],
-      "removed": [
-        "onboard-ros2"
-      ],
+      "added": [],
+      "removed": [],
       "changed": [
-        "calibrate-tcp-offset",
-        "setup-device"
+        "calibrate-gripper-grip"
       ]
     },
     "workflows": {
@@ -59,11 +54,11 @@
       "changed": []
     },
     "contextSections": {
-      "added": [],
-      "removed": [
-        "core.conventions",
-        "setup.provisioning"
+      "added": [
+        "core.devices",
+        "core.lib"
       ],
+      "removed": [],
       "changed": []
     }
   },

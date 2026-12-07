@@ -5,7 +5,7 @@ import path from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js'
-import { ElicitRequestSchema } from '@modelcontextprotocol/sdk/types.js'
+import { CreateMessageRequestSchema, ElicitRequestSchema } from '@modelcontextprotocol/sdk/types.js'
 import { isolate, workspace, seed, seedClock, kinexPython } from '../../../test/helpers.mjs'
 const isolated = await isolate()
 after(isolated.cleanup)
@@ -14,12 +14,13 @@ const { createKinexRuntime } = await import('@kinex/core')
 const { coreContribution } = await import('@kinex/core/integration')
 const { serveCommands, endpoints, requestCommand } = await import('../dist/ipc.js')
 
-async function fixture(t, options = {}, elicit) {
+async function fixture(t, options = {}, elicit, sample) {
   const directory = options.directory ?? await workspace(t)
   const adapter = await createKinexMcpServer({ directory, ...options })
   t.after(() => adapter.dispose())
-  const client = new Client({ name: 'test', version: '1' }, { capabilities: elicit ? { elicitation: { form: {} } } : {} })
+  const client = new Client({ name: 'test', version: '1' }, { capabilities: { ...(elicit ? { elicitation: { form: {} } } : {}), ...(sample ? { sampling: {} } : {}) } })
   if (elicit) client.setRequestHandler(ElicitRequestSchema, elicit)
+  if (sample) client.setRequestHandler(CreateMessageRequestSchema, sample)
   const [a, b] = InMemoryTransport.createLinkedPair()
   await adapter.connect(a)
   await client.connect(b)
@@ -49,7 +50,13 @@ test('fixed MCP catalog discovers live tools, skills and workflows without creat
   assert.equal('env' in JSON.parse(discovery.context.sections['core.python']), false)
   assert.ok(discovery.tools.some(tool => tool.name === 'device'))
   assert.ok(!discovery.tools.some(tool => tool.name === 'record'))
-  assert.equal('core.devices' in discovery.context.sections, false)
+  // The device catalog is a context section; interfaces need Kinex Python, which discovery never prepares.
+  assert.match(discovery.context.sections['core.devices'], /sensor[\s\S]*read \(topic output, std_msgs\/msg\/Float64\)[\s\S]*Kinex Python is not prepared/)
+  assert.deepEqual(discovery.tools.map(tool => tool.name).filter(name => ['devices', 'run_policy', 'calib_compute'].includes(name)), [])
+  // lib browses core's and setup's function libraries from source, without approval or Python.
+  const library = output(await f.tool('lib'))
+  assert.match(library, /motion/); assert.match(library, /calibration/)
+  assert.match(output(await f.tool('lib', { path: 'calibration' })), /functions/)
   assert.ok(discovery.tools.some(tool => tool.name === 'setup_plan'))
   assert.ok(discovery.skills.some(skill => skill.name === 'calibrate-gripper-grip'))
   assert.ok(discovery.workflows.some(command => command.name === 'calibrate'))
@@ -187,7 +194,7 @@ test('private controls share recording and device state, reject wrong workspace 
   const endpoint = (await endpoints(f.directory)).find(item => item.instance === ipc.endpoint.instance)
   const command = (name, args = '') => requestCommand(endpoint, { method: 'execute', directory: f.directory, command: name, args }, { signal: signal(), confirm: async () => false })
   await command('load', 'sensor'); await command('load', 'world')
-  assert.ok(!(await f.tool('device', { deviceID: 'sensor', action: 'read' })).isError)
+  assert.equal(JSON.parse((await f.tool('device', { deviceID: 'sensor', action: 'status' })).structuredContent.output).ready, true)
   await command('record', 'start sensor=20')
   assert.equal((await f.adapter.runtime.recording.status()).status, 'recording')
   assert.equal((await f.tool('record', { action: 'status' })).isError, true)
@@ -214,12 +221,12 @@ test('startup warm-loads node hosts and disposal finalizes recording and owned p
   await writeFile(path.join(directory, 'kinex.json'), JSON.stringify({ permission: { device_read: 'allow', record: 'allow' } }))
   await core.dispose()
   const f = await fixture(t, { directory, enableRecording: true })
-  // Reads wait on the device lane until warm activation finishes.
-  const first = await f.tool('device', { deviceID: 'sensor', action: 'read', compact: true })
+  // Status waits on the device lane until warm activation finishes.
+  const first = await f.tool('device', { deviceID: 'sensor', action: 'status' })
   assert.ok(!first.isError, output(first))
   const reading = JSON.parse(first.structuredContent.output)
   assert.equal(reading.ready, true)
-  const second = await f.tool('device', { deviceID: 'sensor', action: 'read', compact: true })
+  const second = await f.tool('device', { deviceID: 'sensor', action: 'status' })
   assert.equal(JSON.parse(second.structuredContent.output).pid, reading.pid)
   assert.ok((await f.call('kinex_tools')).structuredContent.tools.some(tool => tool.name === 'record'))
   await f.adapter.command('load', 'world', { confirm: async () => false })
@@ -269,11 +276,12 @@ test('disposal cancels initialization while a trusted command waits on its lane'
   await settled
 })
 
-test('default setup permissions allow plan changes, deny computation without approval and respect explicit denies', async t => {
+test('default setup permissions allow plan changes, deny programs without approval and respect explicit denies', async t => {
   const f = await fixture(t)
   const saved = await f.tool('setup_plan', { action: 'save', revision: 0, plan: { version: 1, nodes: [], task: null } })
   assert.ok(!saved.isError, output(saved))
-  assert.match(output(await f.tool('calib_compute', { operation: 'urdf-introspect', procedure: 'calibrate-joint-range', bindings: { arm: 'missing' } })), /PermissionDeniedError/)
+  // Calibration computes in programs on kinex.lib.calibration, which need python_tool approval.
+  assert.match(output(await f.tool('exec', { python: 'from kinex import finish, lib\nfinish(lib.calibration.__name__)' })), /PermissionDeniedError/)
   await writeFile(path.join(f.directory, 'kinex.json'), JSON.stringify({ permission: { setup_plan: 'deny' } }))
   const rejected = await f.tool('setup_plan', { action: 'select', revision: saved.structuredContent.metadata.revision, task: null })
   assert.match(output(rejected), /PermissionDeniedError/)
@@ -323,4 +331,62 @@ test('host-managed exec runs without duplicate prompts and preserves live explic
   await rule('allow')
   assert.ok(!(await exec()).isError)
   assert.equal(asks, 3); assert.equal(await readFile(marker, 'utf8'), 'xxxx')
+})
+
+const png = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII='
+// A program that shows a subagent text and an image, and reports a refusal instead of failing.
+const judging = `import asyncio, pathlib, kinex
+from kinex import args, finish
+async def main():
+    try:
+        reply = await kinex.subagent("Is the mug upright? Answer yes or no.", show={"count": 3, "wrist": pathlib.Path("shot.png")}, model=args().get("model"))
+        finish({"reply": reply}, file=pathlib.Path("shot.png"))
+    except kinex.RPCError as error:
+        finish({"code": error.code})
+asyncio.run(main())
+`
+
+test('programs ask the host model through MCP sampling, without tools, and see their images', async t => {
+  const samples = []
+  let failing = false
+  const f = await fixture(t, { permissionMode: 'host' }, undefined, async request => {
+    samples.push(request.params)
+    if (failing) throw new Error('model overloaded')
+    return { role: 'assistant', model: 'host-model', content: { type: 'text', text: 'yes' } }
+  })
+  await kinexPython(f.adapter.runtime)
+  await writeFile(path.join(f.directory, 'shot.png'), Buffer.from(png, 'base64'))
+  assert.match((await f.call('kinex_tools', { context: ['host.subagent'] })).structuredContent.context.sections['host.subagent'], /answered by a model/)
+  const result = await f.tool('exec', { python: judging, args: { model: 'small' } })
+  assert.ok(!result.isError, output(result))
+  const program = JSON.parse(result.structuredContent.output)
+  assert.deepEqual(program.result, { reply: 'yes' })
+  assert.match(program.output, /subagent host-model \(.*\): yes/)
+  assert.equal(result.content.find(item => item.type === 'image').data, png)
+  const [sample] = samples
+  assert.match(sample.systemPrompt, /automated robot program/)
+  assert.equal(sample.tools, undefined)
+  assert.deepEqual(sample.modelPreferences, { hints: [{ name: 'small' }] })
+  assert.deepEqual(sample.messages, [{ role: 'user', content: [
+    { type: 'text', text: 'Is the mug upright? Answer yes or no.\n\ncount: 3\nwrist: image 1' }, { type: 'image', mimeType: 'image/png', data: png }] }])
+  // A failed judgment is an answer to the program, which decides what to do with it.
+  failing = true
+  const failed = await f.tool('exec', { python: judging })
+  assert.equal(JSON.parse(failed.structuredContent.output).result.code, 'subagent_failed')
+  assert.match(output(failed), /model overloaded/)
+  // A trusted /exec is the user's own approval; its attachments stay files for the caller.
+  failing = false
+  await writeFile(path.join(f.directory, 'judge.py'), judging)
+  const command = await f.adapter.command('exec', '--timeout 30 judge.py model=large', { confirm: async () => false })
+  assert.equal(JSON.parse(command.text).result.reply, 'yes')
+  assert.deepEqual(command.attachments, [{ mime: 'image/png', path: path.join(f.directory, 'shot.png') }])
+  assert.deepEqual(samples.at(-1).modelPreferences, { hints: [{ name: 'large' }] })
+})
+
+test('hosts without a model for programs report it in context and to the program', async t => {
+  const f = await fixture(t, { permissionMode: 'host' })
+  await kinexPython(f.adapter.runtime)
+  assert.match((await f.call('kinex_tools', { context: 'full' })).structuredContent.context.sections['host.subagent'], /subagent_unavailable/)
+  const result = await f.tool('exec', { python: judging })
+  assert.deepEqual(JSON.parse(result.structuredContent.output).result, { code: 'subagent_unavailable' })
 })

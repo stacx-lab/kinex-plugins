@@ -10,7 +10,7 @@ kinex-mcp serve [--directory /path/to/workspace] [--enable-recording] [--permiss
 Workspace resolution: `--directory` > `KINEX_WORKSPACE` > working directory.
 Standard output is exclusively MCP protocol traffic; diagnostics go to stderr.
 No TCP daemon or network listener is required. Trusted user control and the Pi
-approval bridge use private local Unix sockets.
+interaction bridge use private local Unix sockets.
 
 ## Model tools
 
@@ -33,10 +33,34 @@ activation. A host may impose its own approval before dispatching any MCP call.
 
 Tools, custom workspace tools, skills and setup workflows are discovered from
 core/setup at request time. Full schemas and context are not injected into every
-turn. After compaction/resume, retrieve discovery and full context again. Device
-catalogs, readiness and ROS operation schemas are queried inside `exec`. Robotics
-Python runs only through `exec` in the workspace Kinex Python, prepared on first
-use with Pixi (ROS providers) or uv (`python.provider: "uv"`).
+turn. After compaction/resume, retrieve discovery and full context again. The
+`core.devices` context section lists every device with its operations and ROS
+interfaces, `core.lib` the function library and `host.subagent` whether programs
+can ask a model; core's text calls these sections `kinex_context`. The `device`
+tool manages lifecycle and reports readiness with `status`; programs in `exec`
+read and command devices, and `lib` browses `kinex.lib` without starting Python.
+Robotics Python runs only through `exec` in the workspace Kinex Python, prepared
+on first use with Pixi (ROS providers) or uv (`python.provider: "uv"`). Programs
+share one Python runtime per ROS domain, which stays up between them and ends
+with Kinex.
+
+## Program subagents
+
+`await kinex.subagent(instruction, show={...})` asks the host for a model's
+judgment. Core never calls a model; the server supplies the capability when the
+host has one and leaves it unset otherwise:
+
+- an embedding host passes `subagent` to `createKinexMcpServer`, or serves it on
+  the interaction socket and sets `KINEX_INTERACTION_SUBAGENT=1`, as the Pi
+  plugin does;
+- otherwise MCP sampling (`sampling/createMessage`) is used when the client
+  declares the capability. A named model becomes a model hint; a thinking level
+  is not carried.
+
+The model receives a fixed system prompt, the instruction, the shown text and
+images, and no tools. Each call is covered by the program's approval and ends
+with the program. Claude Code and Codex declare no sampling at the tested
+versions, so programs there receive `subagent_unavailable`.
 
 Standalone launches default to `--permission-mode kinex`, which applies Kinex
 permission defaults and uses MCP form elicitation for approvals. Pi supplies a
@@ -47,8 +71,9 @@ trusts the launcher to use that pipeline. It does not detect or inspect any spec
 auto-mode extension.
 
 Explicit Kinex rules in `.kinex/kinex.json` (or a workspace `kinex.json`) are
-honored in both modes: `deny` blocks, `ask` prompts and `allow` proceeds. Python
-execution and Python tools use the `python_tool` permission. Malformed rules ask.
+honored in both modes: `deny` blocks, `ask` prompts and `allow` proceeds. `exec`
+asks for the `python_tool` permission once per program; `lib` asks for none.
+Malformed rules ask.
 Emergency stop retains its always-allowed
 Kinex policy. Questionnaires always use interaction. If an explicit ask or question
 has no available UI, it declines. `kinex_status` includes `permissionMode` even
@@ -68,8 +93,15 @@ While a host is connected, a user may run:
 kinex-mcp control --directory /path/to/workspace start
 kinex-mcp control --directory /path/to/workspace status
 kinex-mcp control --directory /path/to/workspace commands
+kinex-mcp control --directory /path/to/workspace lib images
+kinex-mcp control --directory /path/to/workspace exec --timeout 300 .kinex/programs/pick.py side=left
+kinex-mcp control --directory /path/to/workspace visualize .kinex/programs/pick.py
 kinex-mcp control --directory /path/to/workspace end
 ```
+
+`exec` runs a saved program as the user's own approval and prints its result,
+followed by an `image: PATH` line for each image the program attached.
+`visualize` writes a program's or library function's flow chart as an HTML page.
 
 With multiple matching hosts, run `control instances` and select `--instance ID`.
 These commands address the existing runtime, never a separate robot process.
@@ -103,5 +135,5 @@ In a development copy of the host plugin, set `.mcp.json` to:
 Install that plugin through the host, or use `claude --plugin-dir /path/to/copy`.
 Use absolute paths. The package works after relocation without the standalone
 Kinex repository. Hosts cache plugins by version, so give a changed copy a new
-version (for example `1.1.0+local2`) before refreshing it. See the root README for
+version (for example `1.2.0+local2`) before refreshing it. See the root README for
 the checkout-based install and update commands.

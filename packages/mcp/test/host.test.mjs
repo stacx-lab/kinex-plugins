@@ -44,7 +44,7 @@ test('real Codex uses host permissions, honors explicit rules and refreshes cont
   await control('record', 'start', 'sensor=20')
   const status = JSON.parse((await control('record', 'status')).stdout)
   assert.equal(status.active.status, 'recording')
-  assert.ok(!(await tool('kinex_call', { name: 'device', arguments: { deviceID: 'sensor', action: 'read' } })).isError)
+  assert.ok(!(await tool('kinex_call', { name: 'device', arguments: { deviceID: 'sensor', action: 'status' } })).isError)
   await control('record', 'stop')
   const manifest = JSON.parse(await readFile(path.join(directory, '.kinex/recordings', status.active.id, 'recording.json'), 'utf8'))
   assert.equal(manifest.status, 'stopped')

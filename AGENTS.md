@@ -15,6 +15,9 @@ bundles. OpenCode is not supported.
 - Preserve permission-checked model tools, trusted direct user commands,
   cancellation, recording ownership and disposal. Never terminate borrowed
   services. Host connection must not activate robotics.
+- A program's subagent is a host capability: offer it only through the host's
+  published model API or MCP sampling, without tools, and leave it unset otherwise.
+  Standalone-only Kinex features, such as its campaigns, stay out of the plugins.
 - Stable skills/instructions must stay small. Load current schemas/workflows and
   restore dynamic context after resume/compaction through shared discovery.
 - Edit canonical skills in `assets/skills` and release metadata in `release.json`;

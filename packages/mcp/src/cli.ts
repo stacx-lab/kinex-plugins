@@ -5,12 +5,14 @@ import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js"
 import { z } from "zod"
 import { version } from "./version.ts"
 import { createKinexMcpServer } from "./index.ts"
-import { remoteForm } from "./bridge.ts"
+import { remoteForm, remoteSubagent } from "./bridge.ts"
+import { subagentInstructions } from "./subagent.ts"
 import { endpoints, requestCommand, serveCommands } from "./ipc.ts"
 
 const commandResult = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("workflow"), prompt: z.string() }),
-  z.object({ kind: z.literal("output"), text: z.string(), isError: z.boolean().optional() }),
+  z.object({ kind: z.literal("output"), text: z.string(), isError: z.boolean().optional(),
+    attachments: z.array(z.object({ mime: z.string(), path: z.string().optional() })).optional() }),
 ])
 
 export async function main(args = process.argv.slice(2)) {
@@ -51,13 +53,19 @@ export async function main(args = process.argv.slice(2)) {
       if (command === "commands") { console.log(JSON.stringify(result, null, 2)); return }
       const parsed = commandResult.parse(result)
       console.log(parsed.kind === "workflow" ? parsed.prompt : parsed.text)
+      // A program's attached images stay files for the user to open.
+      if (parsed.kind === "output") for (const attachment of parsed.attachments ?? []) if (attachment.path) console.log(`image: ${attachment.path}`)
       if (parsed.kind === "output" && parsed.isError) process.exitCode = 1
     } finally { process.off("SIGINT", cancel); process.off("SIGTERM", cancel) }
     return
   }
   if (mode !== "serve" || command || values.instance) throw new Error("Usage: kinex-mcp serve [--directory PATH] [--enable-recording]")
   const permissionMode = z.enum(["kinex", "host"]).parse(values["permission-mode"] ?? "kinex")
-  const adapter = await createKinexMcpServer({ directory, permissionMode, enableRecording: values["enable-recording"], diagnostic: message => console.error(message), interaction: process.env.KINEX_INTERACTION_SOCKET && process.env.KINEX_INTERACTION_TOKEN ? remoteForm(process.env.KINEX_INTERACTION_SOCKET, process.env.KINEX_INTERACTION_TOKEN) : undefined })
+  // A launching host may serve dialogs, and its model for program subagents, on a private socket.
+  const socket = process.env.KINEX_INTERACTION_SOCKET, token = process.env.KINEX_INTERACTION_TOKEN
+  const adapter = await createKinexMcpServer({ directory, permissionMode, enableRecording: values["enable-recording"], diagnostic: message => console.error(message),
+    interaction: socket && token ? remoteForm(socket, token) : undefined,
+    subagent: socket && token && process.env.KINEX_INTERACTION_SUBAGENT === "1" ? remoteSubagent(socket, token, await subagentInstructions()) : undefined })
   let shutdown!: () => void
   const stopped = new Promise<void>(resolve => { shutdown = resolve })
   process.once("SIGINT", shutdown)

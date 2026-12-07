@@ -7,8 +7,8 @@ process.env.KINEX_DATA_DIR = path.join(directory, 'data')
 try {
   const { createKinexRuntime } = await import('@kinex/core')
   const { coreContribution, composeContributions } = await import('@kinex/core/integration')
-  const { createKinexSetup, setupContribution, setupSkillRoots, setupToolNames } = await import('@kinex/setup')
-  const runtime = createKinexRuntime({ directory, builtinSkillRoots: setupSkillRoots, reservedToolNames: setupToolNames })
+  const { createKinexSetup, setupContribution, setupLibRoots, setupSkillRoots, setupToolNames } = await import('@kinex/setup')
+  const runtime = createKinexRuntime({ directory, builtinSkillRoots: setupSkillRoots, builtinLibRoots: setupLibRoots, reservedToolNames: setupToolNames })
   try {
     const capabilities = composeContributions([coreContribution(runtime), setupContribution(createKinexSetup(runtime))])
     const catalog = await capabilities.tools.list()

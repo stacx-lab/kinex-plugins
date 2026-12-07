@@ -1,5 +1,6 @@
 import { readFile } from "node:fs/promises"
 import path from "node:path"
+import type { Subagent } from "@kinex/core"
 import type { CommandContext, CommandResult } from "@kinex/core/commands"
 import { Server } from "@modelcontextprotocol/sdk/server/index.js"
 import type { Transport } from "@modelcontextprotocol/sdk/shared/transport.js"
@@ -9,12 +10,17 @@ import { mcpInteraction } from "./interaction.ts"
 import { modelResult } from "./result.ts"
 import { RuntimeSession } from "./session.ts"
 import { ContextProjection, modelInstructions } from "./context.ts"
+import { samplingSubagent, subagentInstructions } from "./subagent.ts"
 import type { AskForm, RuntimeOptions } from "./types.ts"
 import { kinexVersions, version } from "./version.ts"
 
 export type { KinexComposition } from "./composition.ts"
 export type { AskForm, Form, FormAnswer, PermissionMode } from "./types.ts"
-export interface KinexMcpOptions extends RuntimeOptions { interaction?: AskForm }
+export interface KinexMcpOptions extends RuntimeOptions {
+  interaction?: AskForm
+  /** The host's model for program subagents; without it, MCP sampling serves them when the client offers it. */
+  subagent?: Subagent
+}
 const empty = z.object({}).strict()
 const discoveryInput = z.object({ tool: z.string().optional(), skill: z.string().optional(), workflow: z.string().optional(),
   arguments: z.string().default(""), context: z.union([z.literal("full"), z.array(z.string())]).optional() }).strict()
@@ -33,7 +39,9 @@ export async function createKinexMcpServer(options: KinexMcpOptions) {
   const lifetime = new AbortController()
   const prose = await readFile(new URL("./instructions.txt", import.meta.url), "utf8")
   const server = new Server({ name: "kinex", version }, { capabilities: { tools: {} }, instructions: prose })
-  const session = new RuntimeSession({ ...options, directory, permissionMode }, mcpInteraction(server, options.interaction))
+  const subagentSystem = await subagentInstructions()
+  const session = new RuntimeSession({ ...options, directory, permissionMode }, mcpInteraction(server, options.interaction),
+    () => options.subagent ?? samplingSubagent(server, subagentSystem))
   const projection = new ContextProjection()
   let connected = false, disposed: Promise<void> | undefined
   const definitions = [

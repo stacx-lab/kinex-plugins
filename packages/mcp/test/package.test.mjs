@@ -52,8 +52,15 @@ test('Core, setup and MCP tarballs install alone, relocate and dispose a shared 
   assert.equal(client.getServerVersion().version, manifestVersion)
   const command = (...args) => exec(process.execPath, [entry, 'control', '--directory', cwd, ...args], { env, timeout: 10000 })
   await command('load', 'sensor'); await command('load', 'world')
-  const reading = await client.callTool({ name: 'kinex_call', arguments: { name: 'device', arguments: { deviceID: 'sensor', action: 'read' } } })
+  const reading = await client.callTool({ name: 'kinex_call', arguments: { name: 'device', arguments: { deviceID: 'sensor', action: 'status' } } })
   assert.ok(!reading.isError, JSON.stringify(reading))
+  // Setup's calibration library ships with its tarball; a trusted /exec runs a saved program and names its images.
+  assert.match((await command('lib', 'calibration')).stdout, /assets\/lib\/calibration/)
+  await writeFile(path.join(cwd, 'shot.png'), Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII=', 'base64'))
+  await writeFile(path.join(cwd, 'program.py'), 'import pathlib\nfrom kinex import args, device, finish\nfinish({"label": args()["label"], "operations": sorted(device("sensor").describe()["operations"])}, file=pathlib.Path("shot.png"))\n')
+  const program = await command('exec', 'program.py', 'label=packed')
+  assert.deepEqual(JSON.parse(program.stdout.slice(0, program.stdout.lastIndexOf('image: '))).result, { label: 'packed', operations: ['read', 'stop', 'write'] })
+  assert.match(program.stdout, new RegExp(`image: ${path.join(cwd, 'shot.png')}`))
   assert.deepEqual((await client.callTool({ name: 'kinex_status', arguments: {} })).structuredContent.versions, { mcp: manifestVersion, core: snapshot.version, setup: setupSnapshot.version })
   const recording = JSON.parse((await command('record', 'start', 'sensor=20')).stdout)
   const processID = transport.pid
